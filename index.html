@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Café Especial</title>
+  <meta name="description" content="Receitas de café especial, cliques do moedor Timemore C3 por método e registro de extrações com sugestões.">
+  <meta name="theme-color" content="#2b1d16">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <a href="#/" class="brand">☕ Café Especial</a>
+    <span class="muted small">Timemore C3</span>
+  </header>
+
+  <main id="app" class="container"></main>
+
+  <nav class="tabbar" aria-label="Navegação principal">
+    <a href="#/" data-tab="receitas"><span>📖</span>Receitas</a>
+    <a href="#/moedor" data-tab="moedor"><span>⚙️</span>Moedor</a>
+    <a href="#/registro/novo" data-tab="novo"><span>＋</span>Registrar</a>
+    <a href="#/registros" data-tab="registros"><span>📊</span>Registros</a>
+  </nav>
+
+  <div id="toast" role="status" aria-live="polite"></div>
+
+  <script src="js/data.js"></script>
+  <script src="js/suggest.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
