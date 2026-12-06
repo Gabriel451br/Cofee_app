@@ -243,3 +243,30 @@ td { padding: 8px 6px; border-top: 1px solid var(--border); vertical-align: top;
 }
 #toast.show { opacity: 1; transform: translate(-50%, 0); }
 label.btn { flex-direction: row; margin: 0; color: var(--text); font-size: .85rem; }
+
+/* v2: receitas personalizadas, cronômetro e tabela do moedor */
+.tag { display: inline-block; font-size: .7rem; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: var(--accent); color: var(--accent-ink); vertical-align: middle; }
+.warn { color: var(--bad); font-weight: 600; }
+.table-wrap { overflow-x: auto; }
+.grind-table td { vertical-align: middle; }
+.pours tr.mark td { color: var(--muted); font-style: italic; }
+.pours tr.active td { background: color-mix(in srgb, var(--accent) 18%, transparent); }
+.pours tr.active td:first-child { box-shadow: inset 4px 0 0 var(--accent); }
+
+.timer-card summary { cursor: pointer; list-style: none; display: flex; align-items: center; gap: 6px; }
+.timer-card summary::-webkit-details-marker { display: none; }
+.timer-card summary::before { content: '▸'; color: var(--accent); transition: transform .15s; }
+.timer-card[open] summary::before { transform: rotate(90deg); }
+.timer-card[open] summary { margin-bottom: 8px; }
+.timer-display { font-size: 3.6rem; font-weight: 800; text-align: center; line-height: 1.1; letter-spacing: .02em; }
+.timer-now { text-align: center; min-height: 3em; margin: 6px 0; }
+.timer-next { text-align: center; min-height: 1.4em; }
+.timer-progress { height: 6px; background: var(--surface-2); border-radius: 999px; overflow: hidden; margin: 10px 0 12px; }
+.timer-progress span { display: block; height: 100%; width: 0; background: var(--accent); transition: width .2s linear; }
+.timer-opts { display: flex; gap: 16px; flex-wrap: wrap; margin-top: 10px; }
+.timer-opts label { margin: 0; }
+
+.tl-row { display: grid; grid-template-columns: 64px 70px 1fr 36px; gap: 6px; margin-bottom: 6px; }
+.tl-row input { padding: 8px; }
+.icon-btn { border: 1px solid var(--border); background: transparent; color: var(--muted); border-radius: 10px; cursor: pointer; font-size: 1rem; }
+#dial-info .big { font-size: 1.6rem; font-weight: 800; }

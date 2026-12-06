@@ -6,7 +6,7 @@
 
 function diagnose(log) {
   const r = log.ratings || {};
-  const recipe = RECIPES.find((x) => x.id === log.recipeId);
+  const recipe = recipeById(log.recipeId);
   const method = log.method;
   const v = (k) => Number(r[k] || 3);
 

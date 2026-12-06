@@ -1,5 +1,5 @@
 /* Service worker: rede primeiro, cache como reserva (funciona offline). */
-const CACHE = 'cafe-v1';
+const CACHE = 'cafe-v2';
 const ASSETS = [
   './', 'index.html', 'css/style.css', 'js/data.js', 'js/suggest.js', 'js/app.js',
   'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png',

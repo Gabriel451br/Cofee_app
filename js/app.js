@@ -20,13 +20,20 @@ const getLogs = () => store.get('cafe.logs', []);
 const saveLogs = (logs) => store.set('cafe.logs', logs);
 const getSettings = () => store.get('cafe.settings', { clicks: {} });
 const saveSettings = (s) => store.set('cafe.settings', s);
+const getCustomRecipes = () => store.get('cafe.recipes', []);
+const saveCustomRecipes = (r) => store.set('cafe.recipes', r);
+const allRecipes = () => RECIPES.concat(getCustomRecipes());
+
+/* Limpeza da tela atual (cronômetro etc.) ao trocar de rota. */
+let cleanupView = null;
 
 /* ---------- Utilidades ---------- */
 function h(str) {
   return String(str ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 const methodById = (id) => METHODS.find((m) => m.id === id);
-const recipeById = (id) => RECIPES.find((r) => r.id === id);
+const recipeById = (id) => (id ? allRecipes().find((r) => r.id === id) : undefined);
+const midClick = (rg) => Math.round((rg[0] + rg[1]) / 2);
 const num = (n, d = 1) => {
   const f = Math.pow(10, d);
   return (Math.round(Number(n) * f) / f).toString().replace('.', ',');
@@ -78,7 +85,7 @@ function dialSVG(value, highlight) {
   let ticks = '';
   for (let i = 0; i < max; i++) {
     const a = ang(i);
-    const big = i % 6 === 0;
+    const big = i % 5 === 0;
     const inHi = highlight && i >= highlight[0] && i <= highlight[1];
     const r1 = big ? r - 12 : r - 7;
     ticks += `<line x1="${cx + r1 * Math.cos(a)}" y1="${cy + r1 * Math.sin(a)}" x2="${cx + r * Math.cos(a)}" y2="${cy + r * Math.sin(a)}"
@@ -141,7 +148,7 @@ function viewHome() {
 function viewMethod(id) {
   const m = methodById(id);
   if (!m) return notFound();
-  const recipes = RECIPES.filter((r) => r.method === id);
+  const recipes = allRecipes().filter((r) => r.method === id);
   const saved = getSettings().clicks[id];
   const logs = getLogs().filter((l) => l.method === id).sort((a, b) => new Date(b.date) - new Date(a.date)).slice(0, 5);
   return `
@@ -162,12 +169,27 @@ function viewMethod(id) {
     ${recipes.map((r) => `
       <a class="card list-item" href="#/receita/${r.id}">
         <div>
-          <strong>${h(r.name)}</strong>
+          <strong>${h(r.name)}</strong>${r.custom ? ' <span class="tag">Minha</span>' : ''}
           <div class="muted small">${num(r.coffee)} g café · ${num(r.water, 0)} g água · 1:${num(r.water / r.coffee)} · ${range(r.clicks)} cliques</div>
         </div>
         <span class="chev">›</span>
       </a>`).join('')}
+    <a class="btn ghost block" href="#/receita-nova?m=${m.id}">＋ Criar minha receita de ${h(m.name)}</a>
     ${logs.length ? `<h2>Últimos registros</h2>${logs.map(logItem).join('')}` : ''}`;
+}
+
+/* Linha do tempo da receita: despejos (com peso acumulado) + avisos. */
+function recipeTimeline(r, water) {
+  const hot = r.iceFrac ? water * (1 - r.iceFrac) : water;
+  let prev = 0;
+  const pours = (r.pours || []).map((p) => {
+    const target = Math.round(hot * p.frac);
+    const ev = { at: p.at, kind: 'pour', target, add: target - prev, label: p.label };
+    prev = target;
+    return ev;
+  });
+  const marks = (r.marks || []).map((m) => ({ at: m.at, kind: 'mark', label: m.label }));
+  return pours.concat(marks).sort((a, b) => a.at - b.at || (a.kind === 'pour' ? -1 : 1));
 }
 
 function viewRecipe(id, params) {
@@ -177,6 +199,7 @@ function viewRecipe(id, params) {
   const rec = recommendedClicks(r);
   const coffee = Number(params.get('coffee')) || r.coffee;
   const water = Number(params.get('water')) || r.water;
+  const hasTimeline = (r.pours || []).length + (r.marks || []).length > 0;
 
   setTimeout(() => bindRecipe(r, coffee, water), 0);
 
@@ -184,6 +207,7 @@ function viewRecipe(id, params) {
     <a href="#/metodo/${m.id}" class="back">← ${h(m.name)}</a>
     <section class="hero">
       <h1>${h(r.name)}</h1>
+      ${r.custom ? '<span class="tag">Minha receita</span>' : ''}
     </section>
 
     <div class="card">
@@ -213,7 +237,7 @@ function viewRecipe(id, params) {
         </label>
       </div>
       <label class="check"><input type="checkbox" id="lock-ratio" checked> Manter proporção ao mudar café ou água</label>
-      ${r.fixedSizes ? '<p class="muted small">Na moka a dose é definida pelo tamanho do cesto — use os tamanhos acima.</p>' : ''}
+      ${r.fixedSizes ? '<p class="muted small">Na moka a dose é definida pelo tamanho do funil — use os tamanhos acima.</p>' : ''}
       <button class="btn ghost small" id="reset-recipe" type="button">Restaurar receita original</button>
     </div>
 
@@ -237,7 +261,7 @@ function viewRecipe(id, params) {
       </div>
       <div class="card stat-card">
         <span class="muted small">Despejos</span>
-        <strong class="big">${r.pours.length || '—'}</strong>
+        <strong class="big">${(r.pours || []).length || '—'}</strong>
         <span class="muted tiny" id="ice-info"></span>
       </div>
     </div>
@@ -245,14 +269,28 @@ function viewRecipe(id, params) {
     ${rec.log ? `<div class="card note">💡 No último registro desta receita (${fmtDate(rec.log.date)}, nota ${num(rec.log.score)}): <strong>${h(rec.log.suggestion.diagnosis)}</strong>.
       <a href="#/registro/${rec.log.id}">Ver sugestões</a></div>` : ''}
 
-    <div class="card">
-      <h3>Filtro</h3>
-      <p>${h(r.filter)}</p>
-    </div>
+    ${r.filter ? `<div class="card"><h3>Filtro</h3><p>${h(r.filter)}</p></div>` : ''}
 
-    ${r.pours.length ? `
+    ${hasTimeline && !r.noTimer ? `
+    <details class="card timer-card" id="timer-card">
+      <summary><strong>⏱ Cronômetro com despejos</strong> <span class="muted small">(opcional)</span></summary>
+      <div class="timer-display mono" id="t-display">0:00</div>
+      <div class="timer-now" id="t-now">Toque em iniciar quando começar a despejar.</div>
+      <div class="timer-next muted small" id="t-next"></div>
+      <div class="timer-progress"><span id="t-progress"></span></div>
+      <div class="btn-row">
+        <button class="btn primary" id="t-start" type="button">▶ Iniciar</button>
+        <button class="btn ghost" id="t-reset" type="button">↺ Zerar</button>
+      </div>
+      <div class="timer-opts">
+        <label class="check"><input type="checkbox" id="t-sound" checked> Som nos despejos</label>
+        <label class="check"><input type="checkbox" id="t-vibrate" checked> Vibrar</label>
+      </div>
+    </details>` : ''}
+
+    ${hasTimeline ? `
     <div class="card">
-      <h3>Despejos <span class="muted small">(valores acumulados na balança)</span></h3>
+      <h3>Despejos <span class="muted small">(peso acumulado na balança)</span></h3>
       <table class="pours">
         <thead><tr><th>Tempo</th><th>Balança</th><th>Despejo</th><th></th></tr></thead>
         <tbody id="pours-body"></tbody>
@@ -261,11 +299,17 @@ function viewRecipe(id, params) {
 
     <div class="card">
       <h3>Passo a passo</h3>
-      <ol class="steps">${r.steps.map((s) => `<li>${h(s)}</li>`).join('')}</ol>
+      ${r.steps.length ? `<ol class="steps">${r.steps.map((s) => `<li>${h(s)}</li>`).join('')}</ol>` : '<p class="muted small">Sem passos cadastrados.</p>'}
       ${r.tips.length ? `<h3>Dicas</h3><ul class="tips">${r.tips.map((s) => `<li>${h(s)}</li>`).join('')}</ul>` : ''}
     </div>
 
-    <a class="btn primary block" id="log-this" href="#">📝 Registrar esta extração</a>`;
+    <a class="btn primary block" id="log-this" href="#">📝 Registrar esta extração</a>
+    <div class="btn-row">
+      ${r.custom
+        ? `<a class="btn ghost" href="#/receita-editar/${r.id}">✏️ Editar receita</a>
+           <button class="btn danger" id="del-recipe" type="button">🗑️ Excluir</button>`
+        : `<a class="btn ghost" href="#/receita-nova?from=${r.id}">📋 Copiar e personalizar</a>`}
+    </div>`;
 }
 
 function bindRecipe(r, coffee0, water0) {
@@ -275,6 +319,7 @@ function bindRecipe(r, coffee0, water0) {
   const lock = document.getElementById('lock-ratio');
   if (!inC) return;
   let state = { coffee: coffee0, water: water0 };
+  const timer = setupTimer(r, () => recipeTimeline(r, state.water), () => render());
 
   function render(skip) {
     const ratio = state.water / state.coffee;
@@ -289,26 +334,26 @@ function bindRecipe(r, coffee0, water0) {
 
     const body = document.getElementById('pours-body');
     if (body) {
-      let prev = 0;
-      body.innerHTML = r.pours.map((p) => {
-        const target = Math.round(hot * p.frac);
-        const add = target - prev;
-        prev = target;
-        return `<tr><td class="mono">${fmtTime(p.at)}</td><td><strong>${target} g</strong></td><td class="mono">+${add} g</td><td class="small">${h(p.label)}</td></tr>`;
-      }).join('');
+      const cur = timer ? timer.currentIndex() : -1;
+      body.innerHTML = recipeTimeline(r, state.water).map((e, i) => (e.kind === 'pour'
+        ? `<tr data-i="${i}" class="${i === cur ? 'active' : ''}"><td class="mono">${fmtTime(e.at)}</td><td><strong>${e.target} g</strong></td><td class="mono">+${e.add} g</td><td class="small">${h(e.label)}</td></tr>`
+        : `<tr data-i="${i}" class="mark ${i === cur ? 'active' : ''}"><td class="mono">${fmtTime(e.at)}</td><td colspan="3" class="small">⏱ ${h(e.label)}</td></tr>`)).join('');
     }
 
     const link = document.getElementById('log-this');
     const rec = recommendedClicks(r);
+    const elapsed = timer ? Math.round(timer.elapsed()) : 0;
     const q = new URLSearchParams({
       recipe: r.id,
       coffee: Math.round(state.coffee * 10) / 10,
       water: Math.round(state.water),
       clicks: rec.value,
       temp: r.temp[1] > 50 ? Math.round((r.temp[0] + r.temp[1]) / 2) : '',
-      pours: r.pours.length || '',
+      pours: (r.pours || []).length || '',
     });
+    if (elapsed > 0) q.set('time', elapsed);
     link.href = `#/registro/novo?${q}`;
+    link.textContent = elapsed > 0 ? `📝 Registrar esta extração (${fmtTime(elapsed)})` : '📝 Registrar esta extração';
   }
 
   function setCoffee(v) {
@@ -352,7 +397,296 @@ function bindRecipe(r, coffee0, water0) {
     render();
   });
 
+  const del = document.getElementById('del-recipe');
+  if (del) del.addEventListener('click', () => {
+    if (!confirm(`Excluir a receita “${r.name}”?`)) return;
+    saveCustomRecipes(getCustomRecipes().filter((x) => x.id !== r.id));
+    toast('Receita excluída');
+    location.hash = `#/metodo/${r.method}`;
+  });
+
   render();
+}
+
+/* ---------- Cronômetro com despejos ---------- */
+function setupTimer(r, getEvents, onChange) {
+  const display = document.getElementById('t-display');
+  if (!display) return null;
+  const nowEl = document.getElementById('t-now');
+  const nextEl = document.getElementById('t-next');
+  const prog = document.getElementById('t-progress');
+  const startBtn = document.getElementById('t-start');
+  const resetBtn = document.getElementById('t-reset');
+  const sound = document.getElementById('t-sound');
+  const vibrate = document.getElementById('t-vibrate');
+
+  let acc = 0, startTs = 0, running = false, iv = null, wakeLock = null, audio = null;
+  let lastIdx = -1, lastWarn = -1;
+
+  const elapsed = () => acc + (running ? (performance.now() - startTs) / 1000 : 0);
+  const currentIndex = () => {
+    if (!running && acc === 0) return -1;
+    const t = elapsed();
+    let idx = -1;
+    getEvents().forEach((e, i) => { if (e.at <= t) idx = i; });
+    return idx;
+  };
+
+  function beep(freq, ms) {
+    if (!sound.checked) return;
+    try {
+      audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+      const o = audio.createOscillator();
+      const g = audio.createGain();
+      o.frequency.value = freq;
+      o.connect(g); g.connect(audio.destination);
+      g.gain.setValueAtTime(0.25, audio.currentTime);
+      g.gain.exponentialRampToValueAtTime(0.001, audio.currentTime + ms / 1000);
+      o.start(); o.stop(audio.currentTime + ms / 1000);
+    } catch (e) { /* sem áudio */ }
+  }
+  function buzz(pattern) {
+    if (vibrate.checked && navigator.vibrate) navigator.vibrate(pattern);
+  }
+  const describe = (e) => (e.kind === 'pour' ? `Despeje até <strong>${e.target} g</strong> <span class="muted">(+${e.add} g)</span> — ${h(e.label)}` : `⏱ ${h(e.label)}`);
+
+  function tick() {
+    const t = elapsed();
+    display.textContent = fmtTime(Math.floor(t));
+    const evs = getEvents();
+    const idx = currentIndex();
+    const next = evs[idx + 1];
+
+    if (running && idx > lastIdx) {
+      if (lastIdx !== -1 || idx === 0) { beep(880, 350); buzz([200, 80, 200]); }
+      lastIdx = idx;
+      onChange();
+    }
+    if (running && next && next.at - t <= 3 && lastWarn !== idx + 1) {
+      lastWarn = idx + 1;
+      beep(660, 120);
+    }
+
+    nowEl.innerHTML = idx >= 0 ? `<span class="muted small">Agora</span><br>${describe(evs[idx])}` : 'Toque em iniciar quando começar a despejar.';
+    if (next) {
+      const left = Math.max(0, Math.ceil(next.at - t));
+      nextEl.innerHTML = `Próximo em <strong>${fmtTime(left)}</strong> (${fmtTime(next.at)}): ${next.kind === 'pour' ? `até ${next.target} g` : h(next.label)}`;
+      const from = idx >= 0 ? evs[idx].at : 0;
+      prog.style.width = `${Math.min(100, ((t - from) / Math.max(1, next.at - from)) * 100)}%`;
+    } else {
+      const [tmin, tmax] = r.time;
+      nextEl.innerHTML = t < tmin
+        ? `Aguarde a drenagem/infusão — término previsto entre ${fmtTime(tmin)} e ${fmtTime(tmax)}.`
+        : t <= tmax ? '<strong>Dentro do tempo total da receita.</strong> Pare quando terminar.' : `Passou do tempo previsto (${fmtTime(tmax)}).`;
+      prog.style.width = `${Math.min(100, (t / Math.max(1, tmax)) * 100)}%`;
+    }
+  }
+
+  async function lockScreen() {
+    try { if ('wakeLock' in navigator) wakeLock = await navigator.wakeLock.request('screen'); } catch (e) { /* ignorado */ }
+  }
+  function releaseScreen() {
+    try { if (wakeLock) wakeLock.release(); } catch (e) { /* ignorado */ }
+    wakeLock = null;
+  }
+
+  function start() {
+    if (running) return;
+    running = true;
+    startTs = performance.now();
+    startBtn.textContent = '⏸ Pausar';
+    iv = setInterval(tick, 200);
+    lockScreen();
+    tick();
+  }
+  function pause() {
+    if (!running) return;
+    acc = elapsed();
+    running = false;
+    clearInterval(iv);
+    startBtn.textContent = '▶ Continuar';
+    releaseScreen();
+    tick();
+    onChange();
+  }
+  function reset() {
+    running = false;
+    clearInterval(iv);
+    acc = 0; lastIdx = -1; lastWarn = -1;
+    startBtn.textContent = '▶ Iniciar';
+    releaseScreen();
+    tick();
+    onChange();
+  }
+
+  startBtn.addEventListener('click', () => (running ? pause() : start()));
+  resetBtn.addEventListener('click', reset);
+  cleanupView = () => { clearInterval(iv); releaseScreen(); if (audio) audio.close().catch(() => {}); };
+  tick();
+  return { elapsed, currentIndex };
+}
+
+/* ---------- Editor de receitas personalizadas ---------- */
+function viewRecipeForm(id, params) {
+  const editing = id ? getCustomRecipes().find((r) => r.id === id) : null;
+  if (id && !editing) return notFound();
+  const src = editing || recipeById(params.get('from'));
+  const methodId = src ? src.method : (params.get('m') || 'v60');
+  const m = methodById(methodId) || METHODS[0];
+
+  let d;
+  if (src) {
+    d = JSON.parse(JSON.stringify(src));
+    if (!editing) d.name = `${src.name} (minha versão)`;
+  } else {
+    d = {
+      name: '', method: m.id, coffee: 15, water: 250, temp: [92, 96], time: [150, 210], clicks: m.clicks.slice(),
+      filter: '', steps: [], tips: [],
+      pours: [{ at: 0, frac: 0.2, label: 'Bloom' }, { at: 45, frac: 1, label: 'Complete a água' }], marks: [],
+    };
+  }
+  const ice = d.iceFrac ? Math.round(d.water * d.iceFrac) : 0;
+  const rows = recipeTimeline(d, d.water).map((e) => ({ at: e.at, g: e.kind === 'pour' ? Math.round(e.target) : '', label: e.label }));
+
+  setTimeout(() => bindRecipeForm(editing), 0);
+
+  return `
+    <a href="${editing ? `#/receita/${editing.id}` : `#/metodo/${m.id}`}" class="back">← Voltar</a>
+    <section class="hero"><h1>${editing ? 'Editar receita' : 'Nova receita'}</h1>
+      <p class="muted small">Sua receita fica salva neste aparelho e aparece junto com as outras do método.</p></section>
+    <form id="recipe-form" class="form" autocomplete="off">
+      <div class="card">
+        <label>Nome da receita<input name="name" value="${h(d.name)}" placeholder="Ex.: Meu V60 do dia a dia" required></label>
+        <label>Método
+          <select name="method">${METHODS.map((x) => `<option value="${x.id}" ${x.id === d.method ? 'selected' : ''}>${h(x.name)}</option>`).join('')}</select>
+        </label>
+        <div class="two">
+          <label>Café (g)<input type="number" inputmode="decimal" step="0.1" name="coffee" value="${d.coffee}" required></label>
+          <label>Água total (g)<input type="number" inputmode="numeric" step="1" name="water" value="${d.water}" required></label>
+        </div>
+        <p class="muted small" id="rf-ratio"></p>
+        <label>Gelo (g) <span class="tiny">— só para receitas geladas; a balança dos despejos conta só a água quente</span>
+          <input type="number" inputmode="numeric" step="1" name="ice" value="${ice || ''}" placeholder="0"></label>
+        <div class="two">
+          <label>Cliques (mín.)<input type="number" inputmode="numeric" name="clicksMin" value="${d.clicks[0]}" required></label>
+          <label>Cliques (máx.)<input type="number" inputmode="numeric" name="clicksMax" value="${d.clicks[1]}" required></label>
+        </div>
+        <div class="two">
+          <label>Temperatura mín. (°C)<input type="number" inputmode="numeric" name="tempMin" value="${d.temp[0]}" required></label>
+          <label>Temperatura máx. (°C)<input type="number" inputmode="numeric" name="tempMax" value="${d.temp[1]}" required></label>
+        </div>
+        <div class="two">
+          <label>Tempo total mín. (m:ss)<input name="timeMin" inputmode="numeric" value="${fmtTime(d.time[0])}" required></label>
+          <label>Tempo total máx. (m:ss)<input name="timeMax" inputmode="numeric" value="${fmtTime(d.time[1])}" required></label>
+        </div>
+        <label>Filtro<input name="filter" value="${h(d.filter || '')}" placeholder="Ex.: papel V60 enxaguado"></label>
+      </div>
+
+      <div class="card">
+        <h3>Despejos e avisos</h3>
+        <p class="muted small">Tempo em que começa, peso acumulado na balança ao final do despejo e instrução. Deixe o peso vazio para um aviso sem água (mexer, girar, pressionar…). Os pesos são ajustados automaticamente quando você muda as quantidades na receita.</p>
+        <div id="rows">${rows.map(rowHTML).join('')}</div>
+        <button class="btn ghost small" type="button" id="add-row">＋ Adicionar despejo/aviso</button>
+      </div>
+
+      <div class="card">
+        <label>Passo a passo <span class="tiny">(um por linha)</span><textarea name="steps" rows="5">${h((d.steps || []).join('\n'))}</textarea></label>
+        <label>Dicas <span class="tiny">(uma por linha)</span><textarea name="tips" rows="3">${h((d.tips || []).join('\n'))}</textarea></label>
+      </div>
+
+      <button class="btn primary block" type="submit">💾 Salvar receita</button>
+    </form>`;
+}
+
+function rowHTML(x = { at: '', g: '', label: '' }) {
+  return `<div class="tl-row">
+    <input name="at" inputmode="numeric" placeholder="0:00" value="${x.at === '' ? '' : fmtTime(x.at)}" aria-label="Tempo">
+    <input name="g" type="number" inputmode="numeric" placeholder="g" value="${x.g}" aria-label="Peso na balança">
+    <input name="label" placeholder="Instrução" value="${h(x.label || '')}" aria-label="Instrução">
+    <button type="button" class="icon-btn" data-remove aria-label="Remover">✕</button>
+  </div>`;
+}
+
+function bindRecipeForm(editing) {
+  const form = document.getElementById('recipe-form');
+  if (!form) return;
+  const f = (n) => form.elements[n];
+  const rowsEl = document.getElementById('rows');
+
+  const updateRatio = () => {
+    const c = Number(f('coffee').value), w = Number(f('water').value);
+    document.getElementById('rf-ratio').textContent = c > 0 && w > 0 ? `Proporção 1:${num(w / c)}` : '';
+  };
+  f('coffee').addEventListener('input', updateRatio);
+  f('water').addEventListener('input', updateRatio);
+  updateRatio();
+
+  document.getElementById('add-row').addEventListener('click', () => {
+    rowsEl.insertAdjacentHTML('beforeend', rowHTML());
+    rowsEl.lastElementChild.querySelector('input').focus();
+  });
+  rowsEl.addEventListener('click', (e) => {
+    if (e.target.matches('[data-remove]')) e.target.closest('.tl-row').remove();
+  });
+
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const coffee = Number(f('coffee').value);
+    const water = Number(f('water').value);
+    const ice = Number(f('ice').value) || 0;
+    const hot = water - ice;
+    const timeMin = parseTime(f('timeMin').value);
+    const timeMax = parseTime(f('timeMax').value);
+    if (!(coffee > 0) || !(water > 0)) return toast('Informe café e água.');
+    if (ice < 0 || hot <= 0) return toast('O gelo precisa ser menor que a água total.');
+    if (timeMin == null || timeMax == null) return toast('Tempo total inválido — use m:ss.');
+
+    const pours = [];
+    const marks = [];
+    let bad = null;
+    rowsEl.querySelectorAll('.tl-row').forEach((row) => {
+      const atStr = row.querySelector('[name=at]').value.trim();
+      const g = row.querySelector('[name=g]').value;
+      const label = row.querySelector('[name=label]').value.trim();
+      if (!atStr && !g && !label) return;
+      const at = parseTime(atStr || '0:00');
+      if (at == null) { bad = `Tempo inválido: “${atStr}”`; return; }
+      if (g !== '') {
+        if (Number(g) > hot + 0.5) { bad = `O despejo de ${g} g passa da água quente (${hot} g).`; return; }
+        pours.push({ at, frac: Number(g) / hot, label: label || 'Despejo' });
+      } else if (label) {
+        marks.push({ at, label });
+      }
+    });
+    if (bad) return toast(bad);
+    pours.sort((a, b) => a.at - b.at);
+    marks.sort((a, b) => a.at - b.at);
+    for (let i = 1; i < pours.length; i++) {
+      if (pours[i].frac < pours[i - 1].frac) return toast('Os pesos devem ser acumulados (sempre crescentes).');
+    }
+
+    const lines = (n) => f(n).value.split('\n').map((s) => s.trim()).filter(Boolean);
+    const recipe = {
+      id: editing ? editing.id : 'c-' + uid(),
+      custom: true,
+      method: f('method').value,
+      name: f('name').value.trim(),
+      coffee, water,
+      iceFrac: ice ? ice / water : undefined,
+      temp: [Number(f('tempMin').value), Number(f('tempMax').value)].sort((a, b) => a - b),
+      time: [timeMin, timeMax].sort((a, b) => a - b),
+      clicks: [Number(f('clicksMin').value), Number(f('clicksMax').value)].sort((a, b) => a - b),
+      filter: f('filter').value.trim(),
+      pours, marks,
+      steps: lines('steps'),
+      tips: lines('tips'),
+    };
+    const list = getCustomRecipes().filter((x) => x.id !== recipe.id);
+    list.push(recipe);
+    saveCustomRecipes(list);
+    toast('Receita salva');
+    location.hash = `#/receita/${recipe.id}`;
+  });
 }
 
 function viewGrinder() {
@@ -361,12 +695,44 @@ function viewGrinder() {
   return `
     <section class="hero">
       <h1>Moedor</h1>
-      <p class="muted">${GRINDER.name}: conte os cliques a partir do zero — feche as mós totalmente (sentido horário) e gire no anti-horário contando cada clique.</p>
+      <p class="muted">${GRINDER.name}: feche as mós totalmente (sentido horário, sem forçar) — esse é o zero. Depois gire no anti-horário contando os cliques.</p>
     </section>
+
     <div class="card center">
       <div id="dial-wrap">${dialSVG(15)}</div>
-      <input type="range" min="0" max="${GRINDER.maxClicks}" value="15" id="dial-range" class="range" aria-label="Simular cliques">
-      <p id="zone-info" class="small"></p>
+      <p id="dial-info" class="small"></p>
+    </div>
+
+    <div class="card">
+      <h3>Escolha a moagem</h3>
+      <div class="chips" id="grind-chips">
+        ${GRIND_SIZES.map((g) => `<button type="button" class="chip" data-grind="${g.id}">${h(g.name)}</button>`).join('')}
+      </div>
+      <h3>…ou o método</h3>
+      <div class="chips" id="method-chips">
+        ${METHODS.map((m) => `<button type="button" class="chip" data-method="${m.id}">${m.emoji} ${h(m.name)}</button>`).join('')}
+      </div>
+      <label>…ou gire o mostrador
+        <input type="range" min="0" max="${GRINDER.maxClicks}" value="15" id="dial-range" class="range" aria-label="Cliques">
+      </label>
+    </div>
+
+    <div class="card">
+      <h3>Tabela de moagem do Timemore C3</h3>
+      <div class="table-wrap">
+      <table class="grind-table">
+        <thead><tr><th>Método</th><th>Moagem</th><th>Manual</th><th>Faixa</th></tr></thead>
+        <tbody>
+          ${GRINDER.table.map((t) => `<tr>
+            <td><strong>${h(t.method)}</strong>${t.note ? `<br><span class="muted tiny">${h(t.note)}</span>` : ''}</td>
+            <td class="small">${h(t.size)}</td>
+            <td class="mono">${t.official ? range(t.official) : '—'}</td>
+            <td class="mono"><strong>${range(t.ref)}</strong></td>
+          </tr>`).join('')}
+        </tbody>
+      </table>
+      </div>
+      <p class="muted small">Cliques a partir do zero no C3/C3S padrão (mós S2C). <strong>Manual</strong> = valores do manual da Timemore (espresso 7–8, coado 13–16, prensa 17–20). <strong>Faixa</strong> = referência da comunidade (Honest Coffee Guide, The Basic Barista, BrewMark) para métodos que o manual não cobre. Evite 0–6 cliques: desgasta as mós. O C3 ESP e o C3 Pro têm escalas diferentes.</p>
     </div>
 
     <h2>Seus ajustes por método</h2>
@@ -386,30 +752,50 @@ function viewGrinder() {
           <button type="button" class="btn ghost small" data-gclear="${m.id}">Limpar</button>
         </div>
       </div>`;
-    }).join('')}
-
-    <div class="card">
-      <h3>Zonas de moagem</h3>
-      <table class="zones">
-        ${GRINDER.zones.map((z) => `<tr><td class="mono">${z.from}–${z.to}</td><td><strong>${h(z.label)}</strong><br><span class="muted small">${h(z.note)}</span></td></tr>`).join('')}
-      </table>
-      <p class="muted small">Referências aproximadas para o C3/C3S. Versões com mós diferentes (C3 ESP, C3 Pro, C3 MAX) podem variar alguns cliques — calibre pelo sabor e pelo tempo de drenagem.</p>
-    </div>`;
+    }).join('')}`;
 }
 
 function bindGrinder() {
   const rangeEl = document.getElementById('dial-range');
   const wrap = document.getElementById('dial-wrap');
-  const info = document.getElementById('zone-info');
-  const update = () => {
-    const v = Number(rangeEl.value);
-    wrap.innerHTML = dialSVG(v);
-    const zones = GRINDER.zones.filter((z) => v >= z.from && v <= z.to);
-    const methods = METHODS.filter((m) => v >= m.clicks[0] && v <= m.clicks[1]).map((m) => m.name);
-    info.innerHTML = `${zones.map((z) => `<strong>${h(z.label)}</strong>`).join(' / ') || '—'}${methods.length ? `<br><span class="muted">${h(methods.join(', '))}</span>` : ''}`;
+  const info = document.getElementById('dial-info');
+  const chips = () => document.querySelectorAll('[data-grind],[data-method]');
+
+  const show = (value, hi, html) => {
+    wrap.innerHTML = dialSVG(value, hi);
+    rangeEl.value = value;
+    info.innerHTML = html;
   };
-  rangeEl.addEventListener('input', update);
-  update();
+  const fromClicks = (v) => {
+    const sizes = GRIND_SIZES.filter((g) => v >= g.clicks[0] && v <= g.clicks[1]).map((g) => g.name);
+    const methods = METHODS.filter((m) => v >= m.clicks[0] && v <= m.clicks[1]).map((m) => m.name);
+    show(v, null, `${sizes.length ? `<strong>${h(sizes.join(' / '))}</strong>` : '<strong>Fora das faixas usuais</strong>'}` +
+      `${methods.length ? `<br><span class="muted">${h(methods.join(', '))}</span>` : ''}` +
+      `${v < 6 ? '<br><span class="warn">Abaixo de 6 cliques desgasta as mós.</span>' : ''}`);
+  };
+
+  document.getElementById('grind-chips').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-grind]');
+    if (!b) return;
+    const g = GRIND_SIZES.find((x) => x.id === b.dataset.grind);
+    chips().forEach((x) => x.classList.toggle('active', x === b));
+    show(midClick(g.clicks), g.clicks, `<span class="big">${range(g.clicks)}</span> cliques<br><strong>${h(g.name)}</strong> <span class="muted">— ${h(g.uses)}</span>`);
+  });
+  document.getElementById('method-chips').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-method]');
+    if (!b) return;
+    const m = methodById(b.dataset.method);
+    const saved = getSettings().clicks[m.id];
+    chips().forEach((x) => x.classList.toggle('active', x === b));
+    show(saved ?? midClick(m.clicks), m.clicks,
+      `<span class="big">${range(m.clicks)}</span> cliques<br><strong>${h(m.name)}</strong>` +
+      `<span class="muted"> — ${saved ? `seu ajuste salvo: ${saved}` : `comece em ${midClick(m.clicks)}`}</span>`);
+  });
+  rangeEl.addEventListener('input', () => {
+    chips().forEach((x) => x.classList.remove('active'));
+    fromClicks(Number(rangeEl.value));
+  });
+  fromClicks(15);
 
   const saveVal = (id, v) => {
     const s = getSettings();
@@ -427,7 +813,7 @@ function bindGrinder() {
   document.querySelectorAll('[data-g]').forEach((b) => b.addEventListener('click', () => {
     const id = b.dataset.g;
     const m = methodById(id);
-    const cur = getSettings().clicks[id] ?? Math.round((m.clicks[0] + m.clicks[1]) / 2);
+    const cur = getSettings().clicks[id] ?? midClick(m.clicks);
     saveVal(id, cur + Number(b.dataset.d));
     refreshRow(id);
   }));
@@ -497,7 +883,7 @@ function viewLogs(params) {
 
     <div class="card">
       <h3>Backup</h3>
-      <p class="muted small">Os registros ficam salvos neste aparelho/navegador. Exporte para guardar ou passar para outro aparelho.</p>
+      <p class="muted small">Os registros, suas receitas e ajustes ficam salvos neste aparelho/navegador. Exporte para guardar ou passar para outro aparelho.</p>
       <div class="btn-row">
         <button class="btn ghost small" id="export">⬇️ Exportar</button>
         <label class="btn ghost small">⬆️ Importar<input type="file" id="import" accept="application/json,.json" hidden></label>
@@ -517,7 +903,7 @@ function bindLogs() {
   if (fm) { fm.addEventListener('change', apply); fb.addEventListener('change', apply); }
 
   document.getElementById('export').addEventListener('click', () => {
-    const data = { app: 'cafe-especial', version: 1, exportedAt: new Date().toISOString(), logs: getLogs(), settings: getSettings() };
+    const data = { app: 'cafe-especial', version: 2, exportedAt: new Date().toISOString(), logs: getLogs(), settings: getSettings(), recipes: getCustomRecipes() };
     const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
@@ -537,6 +923,12 @@ function bindLogs() {
       let added = 0;
       incoming.forEach((l) => { if (l && l.id && !ids.has(l.id)) { logs.push(l); added++; } });
       saveLogs(logs);
+      if (Array.isArray(data.recipes)) {
+        const mine = getCustomRecipes();
+        const rids = new Set(mine.map((r) => r.id));
+        data.recipes.forEach((r) => { if (r && r.id && r.custom && !rids.has(r.id)) mine.push(r); });
+        saveCustomRecipes(mine);
+      }
       if (data.settings && data.settings.clicks) {
         const s = getSettings();
         s.clicks = { ...data.settings.clicks, ...s.clicks };
@@ -582,6 +974,7 @@ function viewLogForm(id, params) {
       d.clicks = Number(params.get('clicks')) || '';
       d.temp = Number(params.get('temp')) || '';
       d.pours = Number(params.get('pours')) || '';
+      d.timeSec = Number(params.get('time')) || null;
       // Último grão usado neste método, por conveniência.
       const last = lastLogFor((l) => l.method === r.method);
       if (last && last.bean) d.bean = { ...last.bean };
@@ -685,7 +1078,7 @@ function bindLogForm(editing, beans) {
     const m = f('method').value;
     const want = sel.dataset.selected || sel.value;
     sel.innerHTML = '<option value="">Personalizada</option>' +
-      RECIPES.filter((r) => r.method === m).map((r) => `<option value="${r.id}" ${want === r.id ? 'selected' : ''}>${h(r.name)}</option>`).join('');
+      allRecipes().filter((r) => r.method === m).map((r) => `<option value="${r.id}" ${want === r.id ? 'selected' : ''}>${h(r.name)}</option>`).join('');
     sel.dataset.selected = '';
     updateRef();
   };
@@ -878,11 +1271,14 @@ function route() {
   const [path, qs] = hash.split('?');
   const params = new URLSearchParams(qs || '');
   const parts = path.split('/').filter(Boolean);
+  if (cleanupView) { cleanupView(); cleanupView = null; }
   let html;
   let tab = 'receitas';
 
   if (parts.length === 0) html = viewHome();
   else if (parts[0] === 'metodo') html = viewMethod(parts[1]);
+  else if (parts[0] === 'receita-nova') html = viewRecipeForm(null, params);
+  else if (parts[0] === 'receita-editar') html = viewRecipeForm(parts[1], params);
   else if (parts[0] === 'receita') html = viewRecipe(parts[1], params);
   else if (parts[0] === 'moedor') { html = viewGrinder(); tab = 'moedor'; }
   else if (parts[0] === 'registros') { html = viewLogs(params); tab = 'registros'; }

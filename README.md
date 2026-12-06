@@ -3,11 +3,13 @@
 App web (PWA) para café especial em casa:
 
 - **Receitas** por método — V60 (Hoffmann, 4:6, gelado), Melitta, Kalita Wave, Chemex, Clever, AeroPress, Prensa francesa, Moka Bialetti e Cold brew — com gramas de café e água, proporção, temperatura, tempo total, quantidade de despejos e a tabela de despejos (tempo + peso acumulado na balança).
+- **Receitas personalizadas** por método: crie do zero ou use “Copiar e personalizar” em qualquer receita; edite despejos (tempo + peso na balança), avisos, cliques, temperatura, tempo, filtro, passos e dicas.
+- **Cronômetro com despejos (opcional)**: mostra o despejo atual e o próximo, destaca a linha na tabela, toca som/vibra a cada despejo, mantém a tela ligada e leva o tempo final para o registro.
 - **Ajuste de quantidades**: altere café, água ou proporção (mantendo ou não a proporção) e todos os despejos são recalculados. Tamanhos prontos (ex.: moka de 1 a 9 xícaras).
-- **Moedor Timemore C3**: faixa de cliques para cada método, mostrador visual e seu ajuste salvo por método (aparece nas receitas).
+- **Moedor Timemore C3**: tabela de cliques por método (valores do manual da Timemore — espresso 7–8, coado 13–16, prensa 17–20 — e faixas da comunidade para os demais), escolha pela moagem (extrafina → extragrossa) ou pelo método e o app mostra os cliques no mostrador, e seu ajuste salvo por método.
 - **Registros**: data, método, receita, grão (nome, torrefação, origem, variedade, processo, torra, data de torra), parâmetros usados e avaliação de acidez, doçura, amargor, corpo, intensidade, adstringência, retrogosto + nota geral.
 - **Sugestões automáticas**: cada registro recebe um diagnóstico (sub-extraído, sobre-extraído, irregular ou equilibrado) com sugestões concretas para a próxima extração (cliques, temperatura, dose). O botão “Preparar de novo com as sugestões” já preenche os novos valores, e a página mostra a evolução do mesmo grão no mesmo método.
-- **Backup** em JSON (exportar/importar). Os dados ficam salvos no próprio aparelho (localStorage).
+- **Backup** em JSON (exportar/importar) — inclui registros, receitas personalizadas e ajustes do moedor. Os dados ficam salvos no próprio aparelho (localStorage).
 
 Sem build, sem dependências: HTML + CSS + JavaScript puro. Funciona offline e pode ser instalado na tela inicial do celular (“Adicionar à tela de início”).
 
